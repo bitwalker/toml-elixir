@@ -59,6 +59,35 @@ defmodule Toml.Test do
       assert {:error, {:invalid_toml, reason}} = Toml.decode(input_crlf)
       assert {:error, {:invalid_toml, ^reason}} = Toml.decode(input_lf)
     end
+
+    test "invalid unicode escapes" do
+      for input <- [
+            # too short
+            ~S(a = "\u00e"),
+            ~S(a = "\U0001F60"),
+            ~S(a = """\U0001F60"""),
+            # not hexadecimal
+            ~S(a = "\uzzzz"),
+            ~S(a = "\Uzzzzzzzz"),
+            # not a unicode scalar value
+            ~S(a = "\uD83D"),
+            ~S(a = "\U0000D800"),
+            ~S(a = "\U00110000"),
+            ~S(a = "\UFFFFFFFF"),
+            # end of input
+            ~S(a = "\u),
+            ~S(a = "\U)
+          ] do
+        assert {:error, {:invalid_toml, "illegal unicode escape" <> _}} = Toml.decode(input)
+      end
+    end
+  end
+
+  test "unicode escapes" do
+    assert {:ok, %{"a" => "Aé€😀"}} = Toml.decode(~S(a = "\u0041\u00E9\u20AC\uD83D\uDE00"))
+
+    assert {:ok, %{"a" => "Aé€😀\u{10FFFF}"}} =
+             Toml.decode(~S(a = "\U00000041\U000000E9\U000020AC\U0001F600\U0010FFFF"))
   end
 
   describe "date/time types" do
