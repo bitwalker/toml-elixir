@@ -216,38 +216,17 @@ defmodule Toml.Lexer.String do
     do: {rest, skip, lines}
 
   def unescape_unicode(?U, <<n::8-binary, bin::binary>>) do
-    char =
-      case :erlang.binary_to_integer(n, 16) do
-        u when u <= 0x007F ->
-          <<u>>
-
-        u when 0x0080 <= u and u <= 0x07FF ->
-          u1 = div(u, 64) + 192
-          u2 = mod(u, 64) + 128
-          <<u1, u2>>
-
-        u when (0x0080 <= u and u <= 0xD7FF) or (0xE000 <= u and u <= 0xFFFF) ->
-          u1 = div(u, 4096) + 224
-          u2 = div(mod(u, 4096), 64) + 128
-          u3 = mod(u, 64) + 128
-          <<u1, u2, u3>>
-
-        u ->
-          u1 = div(u, 262_144) + 240
-          u2 = div(mod(u, 262_144), 4096) + 128
-          u3 = div(mod(u, 4096), 64) + 128
-          u4 = mod(u, 64) + 128
-          <<u1, u2, u3, u4>>
-      end
-
-    # Check that we have a valid utf8 encoding
-    case char do
-      <<_::utf8>> ->
-        {char, bin, 8}
+    case :erlang.binary_to_integer(n, 16) do
+      # surrogates are not valid on their own
+      u when u in 0..0xD7FF or u in 0xE000..0x10FFFF ->
+        {<<u::utf8>>, bin, 8}
 
       _ ->
-        bad_unicode!(char)
+        bad_unicode!(n)
     end
+  catch
+    :error, :badarg ->
+      bad_unicode!(n)
   end
 
   def unescape_unicode(?u, <<n::4-binary, bin::binary>>) do
@@ -285,10 +264,10 @@ defmodule Toml.Lexer.String do
     bad_unicode!(<<c>>)
   end
 
+  def unescape_unicode(type, <<>>) do
+    bad_unicode!(<<?\\, type>>)
+  end
+
   @spec bad_unicode!(binary) :: no_return
   defp bad_unicode!(byte), do: throw({:invalid_unicode, byte})
-
-  defp mod(x, y) when x > 0, do: rem(x, y)
-  defp mod(x, y) when x < 0, do: y + rem(x, y)
-  defp mod(0, _), do: 0
 end
